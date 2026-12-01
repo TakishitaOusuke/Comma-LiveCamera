@@ -1,0 +1,13 @@
+[Unit]
+Description=comma four live view (muse-services)
+After=network-online.target muse-tailscaled.service
+Wants=network-online.target
+
+[Service]
+User=comma
+ExecStart=/usr/local/venv/bin/python /data/muse-services/liveview.py
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

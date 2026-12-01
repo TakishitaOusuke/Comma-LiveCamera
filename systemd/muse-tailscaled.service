@@ -1,0 +1,13 @@
+[Unit]
+Description=Tailscale for comma four (muse-services)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+ExecStartPre=/data/muse-services/ensure_key.sh
+ExecStart=/data/muse-services/tailscale/tailscaled --state=/data/muse-services/tailscale/tailscaled.state --socket=/data/muse-services/tailscale/tailscaled.sock
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

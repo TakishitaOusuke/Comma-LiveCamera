@@ -1,0 +1,8 @@
+*.log
+watch_state.json
+last_autoshutdown.json
+events/
+snapshots/
+__pycache__/
+tailscale/*.state
+tailscale/*.sock

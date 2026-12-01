@@ -1,0 +1,11 @@
+[Unit]
+Description=watchdog for muse-liveview
+After=muse-liveview.service
+
+[Service]
+ExecStart=/bin/bash /data/muse-services/liveview-watchdog.sh
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target
