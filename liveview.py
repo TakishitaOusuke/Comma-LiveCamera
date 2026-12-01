@@ -74,6 +74,7 @@ V_RESUME = 12600          # mV: info flag only
 V_AUTOSHUTDOWN = 12200    # mV: on-device auto-shutdown line (about 50% charge)
 AUTOSHUTDOWN_SUSTAIN_S = 180  # low voltage must persist this long (ignition off)
 EVENTS_DIR = '/data/muse-services/events'
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 MAX_EVENTS = 200
 MOTION_PIXEL_DIFF = 25    # per-pixel luma change that counts as "changed"
 MOTION_RATIO = 0.02       # >2% changed pixels = motion candidate
@@ -287,6 +288,9 @@ class Camera:
             d = os.path.join(EVENTS_DIR, name)
             os.makedirs(d, exist_ok=True)
             img.save(os.path.join(d, 'frame.jpg'), 'JPEG', quality=85)
+            thumb = img.copy()
+            thumb.thumbnail((480, 480))
+            thumb.save(os.path.join(d, 'thumb.jpg'), 'JPEG', quality=70)
             meta = {'time': name, 'motion_ratio': round(ratio, 4),
                     'voltage_mv': self.voltage_mv}
             with open(os.path.join(d, 'event.json'), 'w') as f:
@@ -429,17 +433,127 @@ class Camera:
 
 CAM = Camera()
 
-PAGE = """<!doctype html><html><head><meta charset=utf-8>
-<meta name=viewport content="width=device-width,initial-scale=1">
-<title>comma four live</title>
-<style>body{background:#111;color:#ddd;font-family:sans-serif;margin:0;text-align:center}
-img{width:100%;max-width:1000px}h3{margin:10px}a{color:#8ab}</style></head><body>
-<h3>road camera</h3>
-<img src="/stream">
-<h3>driver camera</h3>
-<img src="/stream-driver">
-<p><a href="/snapshot.jpg">road snapshot</a> &middot; <a href="/snapshot-driver.jpg">driver snapshot</a> &middot; <a href="/events">parking events</a> &middot; <a href="/status">status</a></p>
+PAGE = """<!doctype html><html lang=ja><head><meta charset=utf-8>
+<meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>comma livecamera</title>
+<link rel=icon type=image/png href="/icon-512.png">
+<link rel=apple-touch-icon href="/apple-touch-icon.png">
+<link rel=manifest href="/manifest.webmanifest">
+<meta name=theme-color content="#000000">
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:#000;color:#fff;font-family:-apple-system,'Helvetica Neue',Helvetica,Arial,'Hiragino Sans',sans-serif;-webkit-font-smoothing:antialiased;padding:0 16px 40px}
+.mono{font-family:ui-monospace,'SF Mono',Menlo,Consolas,monospace}
+.wrap{max-width:1000px;margin:0 auto}
+header{display:flex;align-items:baseline;gap:10px;padding:20px 0 14px;border-bottom:1px solid #262626}
+header img{width:24px;height:24px;border-radius:5px;align-self:center}
+header h1{font-size:20px;font-weight:700;letter-spacing:-.01em;text-transform:lowercase}
+header .ver{margin-left:auto;color:#666;font-size:12px}
+.status{display:flex;flex-wrap:wrap;gap:8px 22px;padding:12px 0;border-bottom:1px solid #262626;font-size:12px;color:#888;text-transform:uppercase;letter-spacing:.08em}
+.status b{color:#fff;font-weight:400}
+.status .rec{color:#ff3b30}
+section{padding:18px 0 6px}
+.lab{display:flex;align-items:baseline;padding-bottom:10px}
+.lab .name{font-size:12px;letter-spacing:.12em;text-transform:uppercase;color:#888}
+.lab .state{margin-left:auto;font-size:12px;color:#888}
+.lab .state .live{color:#ff3b30}
+img.stream{display:block;width:100%;background:#0a0a0a}
+.actions{display:flex;gap:0;border-bottom:1px solid #262626}
+.actions a{flex:1;text-align:center;color:#fff;text-decoration:none;font-size:12px;letter-spacing:.1em;text-transform:uppercase;padding:13px 0;border-right:1px solid #262626}
+.actions a:last-child{border-right:none}
+.actions a:active{background:#111}
+nav{margin-top:22px;border-top:1px solid #262626}
+nav a{display:flex;align-items:center;color:#fff;text-decoration:none;padding:15px 0;border-bottom:1px solid #262626;font-size:15px}
+nav a .arr{margin-left:auto;color:#555;font-size:18px}
+nav a .sub{color:#666;font-size:12px;margin-left:10px}
+</style></head><body><div class=wrap>
+<header><img src="/apple-touch-icon.png" alt=""><h1>comma livecamera</h1><span class="ver mono">comma four</span></header>
+<div class=status>
+<span>voltage <b class=mono id=v>—</b></span>
+<span>park watch <b id=pw>—</b></span>
+<span>viewers <b class=mono id=vw>0</b></span>
+</div>
+<section>
+<div class=lab><span class=name>road camera</span><span class="state mono" id=rs></span></div>
+<img class=stream src="/stream" alt="road camera">
+<div class=actions><a href="/snapshot.jpg">snapshot</a></div>
+</section>
+<section>
+<div class=lab><span class=name>driver camera</span><span class="state mono" id=ds></span></div>
+<img class=stream src="/stream-driver" alt="driver camera">
+<div class=actions><a href="/snapshot-driver.jpg">snapshot</a></div>
+</section>
+<nav>
+<a href="/events">駐車イベント<span class=sub>parking events</span><span class=arr>&#8250;</span></a>
+<a href="/status">ステータス<span class=sub>status</span><span class=arr>&#8250;</span></a>
+</nav>
+</div>
+<script>
+async function upd(){try{const s=await(await fetch('/status.json')).json();
+document.getElementById('v').textContent=s.voltage_v?s.voltage_v.toFixed(2)+' V':'—';
+document.getElementById('pw').textContent=s.park_watch?'ON':'OFF';
+document.getElementById('vw').textContent=(s.road_viewers+s.driver_viewers);
+document.getElementById('rs').innerHTML=s.road_running?'<span class=live>&#9679;</span> LIVE':'STOPPED';
+document.getElementById('ds').innerHTML=s.driver_running?'<span class=live>&#9679;</span> LIVE':'STOPPED';
+}catch(e){}}
+upd();setInterval(upd,20000);
+</script>
 </body></html>"""
+
+EVENTS_PAGE = """<!doctype html><html lang=ja><head><meta charset=utf-8>
+<meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>parking events — comma livecamera</title>
+<link rel=icon type=image/png href="/icon-512.png">
+<link rel=apple-touch-icon href="/apple-touch-icon.png">
+<meta name=theme-color content="#000000">
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:#000;color:#fff;font-family:-apple-system,'Helvetica Neue',Helvetica,Arial,'Hiragino Sans',sans-serif;-webkit-font-smoothing:antialiased;padding:0 16px 40px}
+.mono{font-family:ui-monospace,'SF Mono',Menlo,Consolas,monospace}
+.wrap{max-width:1000px;margin:0 auto}
+header{display:flex;align-items:baseline;gap:12px;padding:20px 0 14px;border-bottom:1px solid #262626}
+header a{color:#fff;text-decoration:none;font-size:22px;line-height:1;align-self:center}
+header h1{font-size:17px;font-weight:700}
+header .total{margin-left:auto;color:#666;font-size:12px}
+.day{border-bottom:1px solid #262626}
+.day>button{all:unset;display:flex;align-items:baseline;gap:12px;width:100%;padding:15px 0;cursor:pointer}
+.day .date{font-size:15px}
+.day .cnt{color:#888;font-size:12px}
+.day .chev{margin-left:auto;color:#555;font-size:18px;transition:transform .15s}
+.day.open .chev{transform:rotate(90deg)}
+.grid{display:none;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:2px;padding:2px 0 14px}
+.day.open .grid{display:grid}
+.grid a{display:block;text-decoration:none;color:#888}
+.grid img{width:100%;aspect-ratio:1/1;object-fit:cover;background:#0a0a0a;display:block}
+.grid .cap{font-size:11px;padding:5px 1px 8px}
+.empty{color:#666;padding:44px 0;text-align:center;font-size:14px}
+</style></head><body><div class=wrap>
+<header><a href="/">&#8249;</a><h1>駐車イベント</h1><span class="total mono" id=total></span></header>
+<main id=list><p class=empty>loading</p></main>
+</div>
+<script>
+function dayLabel(k){const d=new Date(k.slice(0,4)+'-'+k.slice(4,6)+'-'+k.slice(6,8)+'T00:00:00');
+return d.toLocaleDateString('ja-JP',{year:'numeric',month:'long',day:'numeric',weekday:'short'});}
+async function load(){const ev=await(await fetch('/events.json')).json();
+document.getElementById('total').textContent=ev.length+' events';
+const days={};for(const e of ev){const k=e.name.slice(0,8);(days[k]=days[k]||[]).push(e);}
+const keys=Object.keys(days).sort().reverse();const main=document.getElementById('list');main.innerHTML='';
+if(!keys.length){main.innerHTML='<p class=empty>イベントはまだありません</p>';return;}
+keys.forEach((k,i)=>{const sec=document.createElement('section');sec.className='day'+(i===0?' open':'');
+const items=days[k].map(e=>{const t=e.name.slice(9,11)+':'+e.name.slice(11,13)+':'+e.name.slice(13,15);
+return '<a href="/events/'+e.name+'/frame.jpg"><img loading=lazy src="/events/'+e.name+'/thumb.jpg" alt=""><div class="cap mono">'+t+(e.motion_ratio!=null?' / motion '+(e.motion_ratio*100).toFixed(1)+'%':'')+'</div></a>';}).join('');
+sec.innerHTML='<button type=button><span class=date>'+dayLabel(k)+'</span><span class="cnt mono">'+days[k].length+'件</span><span class=chev>&#8250;</span></button><div class=grid>'+items+'</div>';
+sec.querySelector('button').onclick=()=>sec.classList.toggle('open');main.appendChild(sec);});}
+load();
+</script>
+</body></html>"""
+
+MANIFEST = json.dumps({
+    'name': 'Comma LiveCamera', 'short_name': 'LiveCamera',
+    'display': 'standalone', 'background_color': '#000000',
+    'theme_color': '#000000',
+    'icons': [{'src': '/icon-512.png', 'sizes': '512x512', 'type': 'image/png'}],
+})
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -480,6 +594,41 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path == '/':
             self._send(200, 'text/html; charset=utf-8', PAGE.encode())
+        elif self.path == '/status.json':
+            v = CAM.voltage_mv
+            body = json.dumps({
+                'voltage_v': (v / 1000.0) if v else None,
+                'road_running': CAM.road.running, 'road_viewers': CAM.road.viewers,
+                'driver_running': CAM.driver.running, 'driver_viewers': CAM.driver.viewers,
+                'park_watch': CAM.park_enabled, 'low_voltage': CAM.low_voltage,
+            })
+            self._send(200, 'application/json', body.encode())
+        elif self.path == '/events.json':
+            items = []
+            if os.path.isdir(EVENTS_DIR):
+                for name in sorted(os.listdir(EVENTS_DIR), reverse=True):
+                    meta = {}
+                    mp = os.path.join(EVENTS_DIR, name, 'event.json')
+                    if os.path.isfile(mp):
+                        try:
+                            with open(mp) as f:
+                                meta = json.load(f)
+                        except Exception:
+                            meta = {}
+                    items.append({'name': name,
+                                  'motion_ratio': meta.get('motion_ratio'),
+                                  'voltage_mv': meta.get('voltage_mv')})
+            self._send(200, 'application/json', json.dumps(items).encode())
+        elif self.path == '/manifest.webmanifest':
+            self._send(200, 'application/manifest+json', MANIFEST.encode())
+        elif self.path in ('/icon-512.png', '/apple-touch-icon.png', '/favicon.ico'):
+            fn = 'apple-touch-icon.png' if 'apple' in self.path else 'icon-512.png'
+            path = os.path.join(BASE_DIR, fn)
+            if os.path.isfile(path):
+                with open(path, 'rb') as f:
+                    self._send(200, 'image/png', f.read())
+            else:
+                self.send_error(404)
         elif self.path == '/status':
             v = CAM.voltage_mv
             lines = [
@@ -504,15 +653,25 @@ class Handler(BaseHTTPRequestHandler):
                 return
             self._send(200, 'image/jpeg', jpg)
         elif self.path == '/events':
-            rows = []
-            if os.path.isdir(EVENTS_DIR):
-                for name in sorted(os.listdir(EVENTS_DIR), reverse=True):
-                    rows.append('<p><a href="/events/%s/frame.jpg">%s</a></p>' % (name, name))
-            html = '<!doctype html><html><head><meta charset=utf-8><title>events</title></head><body style="background:#111;color:#ddd;font-family:sans-serif">%s</body></html>' % ('\n'.join(rows) or '<p>no events yet</p>')
-            self._send(200, 'text/html; charset=utf-8', html.encode())
-        elif self.path.startswith('/events/') and self.path.endswith('/frame.jpg'):
+            self._send(200, 'text/html; charset=utf-8', EVENTS_PAGE.encode())
+        elif self.path.startswith('/events/') and (self.path.endswith('/frame.jpg') or self.path.endswith('/thumb.jpg')):
             name = self.path.split('/')[2]
-            path = os.path.join(EVENTS_DIR, name, 'frame.jpg')
+            if not all(c.isalnum() or c == '-' for c in name):
+                self.send_error(404)
+                return
+            want_thumb = self.path.endswith('/thumb.jpg')
+            path = os.path.join(EVENTS_DIR, name, 'thumb.jpg' if want_thumb else 'frame.jpg')
+            if want_thumb and not os.path.isfile(path):
+                # lazily build (and cache) a thumbnail for pre-existing events
+                src = os.path.join(EVENTS_DIR, name, 'frame.jpg')
+                if os.path.isfile(src):
+                    try:
+                        from PIL import Image
+                        im = Image.open(src)
+                        im.thumbnail((480, 480))
+                        im.save(path, 'JPEG', quality=70)
+                    except Exception as e:
+                        print('thumb error:', e, flush=True)
             if os.path.isfile(path):
                 with open(path, 'rb') as f:
                     self._send(200, 'image/jpeg', f.read())

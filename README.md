@@ -33,11 +33,14 @@ comma four（sunnyPilot / openpilot 0.11.2、AGNOS 18.4）に、**openpilot 本�
 
 ## エンドポイント（liveview、ポート 8080）
 
-- `/` — 両カメラの視聴ページ
+- `/` — 両カメラの視聴ページ（comma 公式風のモノクロ・フラットな UI）
 - `/stream` / `/stream-driver` — MJPEG（約 3fps、半解像度）
 - `/snapshot.jpg` / `/snapshot-driver.jpg` — フル解像度スナップショット
-- `/events` / `/events/<ts>/frame.jpg` — 駐車監視の検知イベント（新しい順、最大 200 件保持）
-- `/status` — 電圧・カメラ状態・駐車監視 ON/OFF
+- `/events` — 駐車監視の検知イベントを日付ごとに表示（サムネイル付き、最大 200 件保持）
+- `/events/<ts>/frame.jpg` / `/events/<ts>/thumb.jpg` — イベント画像とそのサムネイル
+- `/events.json` / `/status.json` — イベント一覧と状態の JSON
+- `/status` — 電圧・カメラ状態・駐車監視 ON/OFF（テキスト）
+- `/icon-512.png` / `/apple-touch-icon.png` / `/manifest.webmanifest` — ホーム画面追加用アイコンとマニフェスト（liveview.py と同じフォルダに置く）
 
 駐車監視の ON/OFF はトグルファイル方式：`/data/muse-services/parkwatch.enabled` が存在すれば ON。
 
