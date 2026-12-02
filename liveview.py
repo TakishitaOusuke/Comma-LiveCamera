@@ -67,6 +67,8 @@ BIND_IP = _detect_bind_ip()
 PORT = 8080
 STREAM_FPS = 3
 IDLE_OFF_S = 45           # a camera stops this long after its last viewer leaves
+CONNECT_RETRY_BACKOFF_S = 60  # after a failed visionipc connect, wait this long before retrying that slot
+STREAM_IDLE_CLOSE_S = 20      # close a stream that produced no frame for this long (frees stuck viewers)
 MAX_SESSION_S = 30 * 60   # hard cap on continuous viewer-driven running
 COOLDOWN_S = 5 * 60
 V_STOP = 12300            # mV: info flag only (cameras no longer stop on voltage)
@@ -126,6 +128,7 @@ class Slot:
         self.gray = None
         self.raw = None        # (bytes, w, h, stride, uv_offset)
         self.ts = 0.0
+        self.retry_after = 0.0
 
     @property
     def running(self):
@@ -320,6 +323,8 @@ class Camera:
                 if want:
                     any_wanted = True
                     if not slot.running:
+                        if time.time() < slot.retry_after:
+                            continue
                         if not camerad_on:
                             if p.get_bool('IsOffroad') and not p.get_bool('IsDriverViewEnabled'):
                                 p.put_bool('IsDriverViewEnabled', True)
@@ -345,10 +350,12 @@ class Camera:
                             if not connected:
                                 raise RuntimeError('visionipc connect failed')
                             slot.started_at = time.time()
+                            slot.retry_after = 0.0
                             print('camera started:', slot.name, flush=True)
                         except Exception as e:
                             print('camera start failed:', slot.name, e, flush=True)
                             slot.client = None
+                            slot.retry_after = time.time() + CONNECT_RETRY_BACKOFF_S
                             time.sleep(3)
                 else:
                     if slot.running:
@@ -570,23 +577,28 @@ class Handler(BaseHTTPRequestHandler):
     def _stream(self, slot):
         CAM.join(slot)
         try:
+            self.request.settimeout(15)
             self.send_response(200)
             self.send_header('Content-Type', 'multipart/x-mixed-replace; boundary=frame')
             self.send_header('Cache-Control', 'no-cache')
             self.end_headers()
             last_sent = 0.0
+            last_frame_at = time.time()
             while True:
                 with CAM.cond:
                     CAM.cond.wait(timeout=2.0)
                     data, ts = slot.small_jpeg, slot.ts
                 if data is None or ts <= last_sent:
+                    if time.time() - last_frame_at > STREAM_IDLE_CLOSE_S:
+                        break
                     continue
                 last_sent = ts
+                last_frame_at = time.time()
                 self.wfile.write(b'--frame\r\nContent-Type: image/jpeg\r\n\r\n')
                 self.wfile.write(data)
                 self.wfile.write(b'\r\n')
                 time.sleep(1.0 / STREAM_FPS)
-        except (BrokenPipeError, ConnectionResetError):
+        except OSError:
             pass
         finally:
             CAM.leave(slot)
