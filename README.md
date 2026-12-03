@@ -66,3 +66,7 @@ comma four（sunnyPilot / openpilot 0.11.2、AGNOS 18.4）に、**openpilot 本�
 
 - 駐車中の常時起動は車両バッテリーを消費します。閾値と純正の枠は「上がらない」ための設計ですが、バッテリーの状態次第では絶対ではありません。利用は自己責任で
 - 走行制御（openpilot 本体・panda の安全層）には一切触れていません。このアドオンが止まっても運転支援には影響しません
+
+## ライセンス
+
+利用している第三者ソフトウェア（openpilot、NumPy、Pillow など）のライセンスは [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) にまとめています。
