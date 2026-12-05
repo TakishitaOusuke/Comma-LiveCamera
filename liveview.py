@@ -69,6 +69,7 @@ STREAM_FPS = 3
 IDLE_OFF_S = 45           # a camera stops this long after its last viewer leaves
 CONNECT_RETRY_BACKOFF_S = 60  # after a failed visionipc connect, wait this long before retrying that slot
 STREAM_IDLE_CLOSE_S = 20      # close a stream that produced no frame for this long (frees stuck viewers)
+FRAME_STALE_S = 10            # a connected slot with no frame for this long is dropped and restarted
 MAX_SESSION_S = 30 * 60   # hard cap on continuous viewer-driven running
 COOLDOWN_S = 5 * 60
 V_STOP = 12300            # mV: info flag only (cameras no longer stop on voltage)
@@ -322,14 +323,39 @@ class Camera:
                 want = self._slot_wanted(slot, park) and time.time() >= self.cooldown_until
                 if want:
                     any_wanted = True
+                    if slot.running and time.time() - max(slot.ts, slot.started_at) > FRAME_STALE_S:
+                        # Frames stopped while connected (camerad died or
+                        # crashed): recv() never errors, so without this the
+                        # slot wedged as "running" forever — no reconnect,
+                        # frozen streams, blind park watch (2026-12-05).
+                        print('camera stale, dropping client:', slot.name, flush=True)
+                        slot.client = None
                     if not slot.running:
                         if time.time() < slot.retry_after:
                             continue
-                        if not camerad_on:
-                            if p.get_bool('IsOffroad') and not p.get_bool('IsDriverViewEnabled'):
-                                p.put_bool('IsDriverViewEnabled', True)
-                                we_enabled = True
+                        woke = False
+                        if p.get_bool('IsOffroad') and not p.get_bool('IsDriverViewEnabled'):
+                            # Re-check on EVERY start attempt (not latched by
+                            # camerad_on): the stock system resets this param
+                            # when the car goes onroad, and in park mode a slot
+                            # is always wanted, so the one-shot wake never ran
+                            # again after the first drive (dead 2026-12-03..05).
+                            p.put_bool('IsDriverViewEnabled', True)
+                            we_enabled = True
+                            woke = True
                             time.sleep(3)  # camerad spin-up
+                        elif p.get_bool('IsOffroad') and slot.retry_after > 0 and not any(s.running for s in self.slots):
+                            # Param already 1 but connects keep failing and
+                            # no slot is running: camerad died without a param
+                            # transition, and the manager only starts it on a
+                            # 0->1 edge. Recreate the edge (2026-12-05).
+                            p.put_bool('IsDriverViewEnabled', False)
+                            time.sleep(1)
+                            p.put_bool('IsDriverViewEnabled', True)
+                            we_enabled = True
+                            woke = True
+                            time.sleep(3)  # camerad spin-up
+                        if not camerad_on:
                             camerad_on = True
                             self.session_start = time.time()
                         try:
@@ -342,7 +368,10 @@ class Camera:
                             # accept loop. That wedged the whole server on
                             # 2026-12-01. Poll the non-blocking connect instead.
                             connected = False
-                            for _ in range(10):
+                            # a cold camerad can need ~60-100s before its
+                            # VisionIPC socket accepts; poll longer on the
+                            # attempt that just woke it (patch 2026-12-05).
+                            for _ in range(30 if woke else 10):
                                 if slot.client.connect(False):
                                     connected = True
                                     break
